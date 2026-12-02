@@ -120,7 +120,14 @@ class _RichMarkupTextFieldState extends State<RichMarkupTextField> {
       maxLines: null,
       validator: widget.validator,
       onSaved: widget.onSaved,
-      keyboardType: widget.keyboardType,
+      // Free-text field: Enter inserts a line break instead of moving on.
+      // `TextInputType.text` (the default of CustomTextFormFieldTitle) would
+      // make Enter submit the field, so it is upgraded to multiline.
+      keyboardType: widget.keyboardType == null ||
+              widget.keyboardType == TextInputType.text
+          ? TextInputType.multiline
+          : widget.keyboardType,
+      textInputAction: TextInputAction.newline,
       onChanged: widget.onChanged,
       enabled: widget.enabled,
       onTap: widget.onTap,

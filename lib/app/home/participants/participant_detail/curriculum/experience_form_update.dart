@@ -531,6 +531,16 @@ class _ExperienceFormUpdateState extends State<ExperienceFormUpdate> {
     );
   }
 
+  /// Tareas de [activity] más la opción "Otras". Se construye una lista nueva:
+  /// la [Choice] viene de la caché compartida (LocationCache) y modificar su
+  /// lista acumulaba un "Otras" más en cada selección, con lo que el diálogo
+  /// de tareas no llegaba a mostrarse nunca.
+  List<String> _activityIdsWithOther(Choice? activity) {
+    final ids = activity?.activities ?? const <String>[];
+    if (ids.isEmpty) return [];
+    return {...ids, "30twSwwnuVmpIp3MoE6e"}.toList();
+  }
+
   void _loadDropdowns() {
     if (_type == null && _experienceTypes.isNotEmpty && widget.experience != null) {
       try {
@@ -547,10 +557,7 @@ class _ExperienceFormUpdateState extends State<ExperienceFormUpdate> {
     if (_activity == null && _experienceActivities.isNotEmpty && widget.experience != null) {
       try {
         _activity = _experienceActivities.firstWhere((element) => element.name == widget.experience!.activity);
-        activitiesIds = _activity?.activities;
-        if (activitiesIds != null && activitiesIds!.isNotEmpty) {
-          activitiesIds!.add("30twSwwnuVmpIp3MoE6e");
-        }
+        activitiesIds = _activityIdsWithOther(_activity);
         selectedProfessionActivities.addAll(
             _allProffesionActivities.where((a) => widget.experience!.professionActivities.contains(a.id)));
       } catch (_) {}
@@ -657,10 +664,7 @@ class _ExperienceFormUpdateState extends State<ExperienceFormUpdate> {
             _textEditingControllerProfessionsActivities.clear();
           }
           _activity = newActivity;
-          activitiesIds = _activity?.activities;
-          if (activitiesIds != null && activitiesIds!.isNotEmpty) {
-            activitiesIds!.add("30twSwwnuVmpIp3MoE6e");
-          }
+          activitiesIds = _activityIdsWithOther(_activity);
         });
       },
     );

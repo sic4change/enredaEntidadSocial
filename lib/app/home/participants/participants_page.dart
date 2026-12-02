@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:enreda_empresas/app/common_widgets/custom_text.dart';
 import 'package:enreda_empresas/app/common_widgets/rounded_container.dart';
 import 'package:enreda_empresas/app/common_widgets/spaces.dart';
@@ -51,13 +53,27 @@ class _ParticipantsListPageState extends State<ParticipantsListPage> {
   set _showInactive(bool v) => ParticipantsViewState.showInactive = v;
   SocialEntity? _socialEntity;
   String _errorMessage = '';
-  // Set of userIds whose closure report has finished == true.
-  Set<String> _inactiveUserIds = {};
+  // closureReportId -> informe de cierre finalizado (participante inactivo).
+  // Solo se guardan las consultas que han ido bien: las fallidas se
+  // reintentan en la siguiente resolución.
+  final Map<String, bool> _closureFinished = {};
+  StreamSubscription<void>? _paginationSub;
+  bool _resolving = false;
+  bool _resolvePending = false;
+  // Se incrementa al forzar un recálculo, para descartar respuestas de una
+  // resolución anterior que lleguen tarde.
+  int _resolveGeneration = 0;
 
   @override
   void initState() {
     super.initState();
     ParticipantsListPage.selectedIndex.addListener(_onSectionChanged);
+    // Los participantes llegan por páginas (y la carga puede haberla empezado
+    // otra pantalla): cada página nueva se resuelve también.
+    _paginationSub = LocationCache.instance.paginationUpdates.listen((_) {
+      if (!mounted) return;
+      _resolveInactiveUsers(Provider.of<Database>(context, listen: false));
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initData();
     });
@@ -81,7 +97,7 @@ class _ParticipantsListPageState extends State<ParticipantsListPage> {
       } catch (_) {}
     }
     if (!mounted) return;
-    await _resolveInactiveUsers(database);
+    await _resolveInactiveUsers(database, refresh: true);
   }
 
   Future<void> _initData() async {
@@ -118,43 +134,57 @@ class _ParticipantsListPageState extends State<ParticipantsListPage> {
     }
   }
 
-  /// Fetches the closure report for every participant that has a
-  /// [closureReportId] and marks them as inactive when [finished] is true.
-  Future<void> _resolveInactiveUsers(Database database) async {
-    final participants = LocationCache.instance.allParticipants;
-    final inactive = <String>{};
-    await Future.wait(
-      participants
-          .where((u) =>
-              u.closureReportId != null && u.closureReportId!.isNotEmpty)
-          .map((u) async {
-        try {
-          final report =
-              await database.getClosureReport(u.closureReportId!);
-          if (report?.finished == true) {
-            final id = u.userId ?? u.email;
-            inactive.add(id);
+  /// Consulta el informe de cierre de cada participante con
+  /// [UserEnreda.closureReportId] que aún no se conozca; es inactivo si ese
+  /// informe está finalizado. Con [refresh] se vuelven a consultar todos.
+  Future<void> _resolveInactiveUsers(Database database,
+      {bool refresh = false}) async {
+    if (refresh) {
+      _resolveGeneration++;
+      _closureFinished.clear();
+    }
+    if (_resolving) {
+      // Ya hay una en curso: al terminar repasa los que falten.
+      _resolvePending = true;
+      return;
+    }
+    _resolving = true;
+    try {
+      do {
+        _resolvePending = false;
+        final generation = _resolveGeneration;
+        final pendingIds = LocationCache.instance.allParticipants
+            .map((u) => u.closureReportId)
+            .whereType<String>()
+            .where((id) => id.isNotEmpty && !_closureFinished.containsKey(id))
+            .toSet();
+        await Future.wait(pendingIds.map((id) async {
+          try {
+            final report = await database.getClosureReport(id);
+            if (generation == _resolveGeneration) {
+              _closureFinished[id] = report?.finished == true;
+            }
+          } catch (_) {
+            // Se reintentará en la siguiente resolución.
           }
-        } catch (_) {
-          // Skip if the report cannot be fetched.
-        }
-      }),
-    );
-    setStateIfMounted(() {
-      _inactiveUserIds = inactive;
-    });
+        }));
+        setStateIfMounted(() {});
+      } while (mounted && _resolvePending);
+    } finally {
+      _resolving = false;
+    }
   }
 
-  /// Returns true when the participant should be considered inactive.
-  /// Inactive = has a closureReportId AND its report has finished == true.
+  /// Inactivo = tiene closureReportId y ese informe está finalizado.
   bool _isInactive(UserEnreda u) {
-    final id = u.userId ?? u.email;
-    return _inactiveUserIds.contains(id);
+    final id = u.closureReportId;
+    return id != null && id.isNotEmpty && _closureFinished[id] == true;
   }
 
   @override
   void dispose() {
     ParticipantsListPage.selectedIndex.removeListener(_onSectionChanged);
+    _paginationSub?.cancel();
     _searchTextController.dispose();
     super.dispose();
   }
@@ -885,18 +915,33 @@ class _CountChip extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 5),
+            // Círculo con 1-2 cifras; con más se alarga a píldora para que
+            // el número no se salga ni se descentre.
             Container(
-              width: 16,
-              height: 16,
+              constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               decoration: BoxDecoration(
-                shape: BoxShape.circle,
+                borderRadius: BorderRadius.circular(8),
                 color: selected ? AppColors.primaryColor : AppColors.greyTxtAlt,
               ),
               alignment: Alignment.center,
               child: Text(
                 '$count',
+                textAlign: TextAlign.center,
+                // Altura de línea fija y sin el interlineado de la fuente,
+                // que es lo que desplazaba el número hacia abajo.
+                strutStyle: const StrutStyle(
+                  fontSize: 9,
+                  height: 1,
+                  forceStrutHeight: true,
+                ),
+                textHeightBehavior: const TextHeightBehavior(
+                  applyHeightToFirstAscent: false,
+                  applyHeightToLastDescent: false,
+                ),
                 style: const TextStyle(
                   fontSize: 9,
+                  height: 1,
                   fontWeight: FontWeight.w700,
                   color: Colors.white,
                 ),

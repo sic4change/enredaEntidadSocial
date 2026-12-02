@@ -123,6 +123,9 @@ class LocationCache {
   String? _currentEntityId;
   List<String> _currentPrograms = [];
   bool _initialLoadDone = false;
+  /// Carga en curso: quien llame mientras tanto espera a esta misma carga en
+  /// lugar de volver con la lista a medias.
+  Future<void>? _loadingFuture;
   bool _hasMoreEntityParticipants = true;
   bool _hasMoreProgramParticipants = true;
   DocumentSnapshot? _lastEntityParticipantDoc;
@@ -165,8 +168,19 @@ class LocationCache {
         _currentPrograms.length == normalizedPrograms.length &&
         _currentPrograms.toSet().containsAll(normalizedPrograms);
 
-    if (isLoadingParticipants && sameScope) return;
+    if (isLoadingParticipants && sameScope && _loadingFuture != null) {
+      return _loadingFuture;
+    }
     if (_initialLoadDone && sameScope && allParticipants.isNotEmpty) return;
+
+    final future = _loadAllParticipants(
+        database, socialEntityId, normalizedPrograms, pageSize);
+    _loadingFuture = future;
+    return future;
+  }
+
+  Future<void> _loadAllParticipants(Database database, String socialEntityId,
+      List<String> normalizedPrograms, int pageSize) async {
 
     _currentEntityId = socialEntityId;
     _currentPrograms = normalizedPrograms;

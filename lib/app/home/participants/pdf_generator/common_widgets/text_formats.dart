@@ -79,6 +79,10 @@ pw.Widget markupText(
       style: style);
 }
 
+/// Height of an empty line (`\n\n`) in the content of a report field, roughly
+/// one line of text at textScaleFactor 0.8.
+const double _blankLineHeight = 9;
+
 /// Formatted counterpart of the chunking done in [customItemPageSafe].
 List<pw.Widget> _markupChunks(
   ParsedMarkup parsed, {
@@ -99,6 +103,11 @@ List<pw.Widget> _markupChunks(
     while (a < b && line[a].isWhitespace) a++;
     while (b > a && line[b - 1].isWhitespace) b--;
     var remaining = line.sublist(a, b);
+    if (remaining.isEmpty) {
+      // Blank line typed by the user: keep the visual separation.
+      widgets.add(pw.SizedBox(height: _blankLineHeight));
+      continue;
+    }
     while (remaining.isNotEmpty) {
       if (remaining.length <= maxChars) {
         widgets.add(_markupRichText(remaining,
@@ -170,7 +179,11 @@ List<pw.Widget> customItemPageSafe(
   final rawParagraphs = content.split('\n');
 
   for (final paragraph in rawParagraphs) {
-    if (paragraph.trim().isEmpty) continue;
+    if (paragraph.trim().isEmpty) {
+      // Blank line typed by the user: keep the visual separation.
+      widgets.add(pw.SizedBox(height: _blankLineHeight));
+      continue;
+    }
 
     // Further split any single paragraph that is still too long.
     String remaining = paragraph.trim();
